@@ -1,0 +1,603 @@
+package com.example
+
+import android.app.Activity
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.GoogleDriveAuthHelper
+import com.example.data.PhotoSession
+import com.example.data.PresentationStyle
+import com.example.data.StudioRepository
+import com.example.data.ThemePreference
+import com.example.data.ThemePreferences
+import com.example.data.UiState
+import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.signOutUser
+import com.example.ui.client.ClientGalleryScreen
+import com.example.ui.client.ShareCatalogDialog
+import com.example.ui.client.StyleShowcaseScreen
+import com.example.ui.components.MagallSetLogo
+import com.example.ui.components.StyleSelectorSheet
+import com.example.ui.settings.StudioSettingsScreen
+import com.example.ui.studio.SessionDetailScreen
+import com.example.ui.studio.SessionEditorDialog
+import com.example.ui.studio.StudioHomeScreen
+import com.example.ui.studio.StudioViewModel
+import com.example.ui.theme.MagallSetTheme
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+
+private enum class AppTab(val label: String) {
+    STUDIO("Estudio"),
+    STYLES("Estilos"),
+    SETTINGS("Ajustes"),
+}
+
+private enum class ActiveOverlay {
+    NONE,
+    SESSION_DETAIL,
+    CLIENT_GALLERY,
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MagallSetRoot()
+        }
+    }
+}
+
+@Composable
+private fun MagallSetRoot() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val themePrefs = remember(context) { ThemePreferences(context.applicationContext) }
+    val savedTheme by themePrefs.themePreference.collectAsStateWithLifecycle(initialValue = ThemePreference.SYSTEM)
+    val savedStyle by themePrefs.presentationStyle.collectAsStateWithLifecycle(initialValue = PresentationStyle.MINIMALISTA)
+
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    val systemDark = isSystemInDarkTheme()
+    if (user == null) {
+        MagallSetTheme(
+            themePreference = savedTheme,
+            presentationStyle = savedStyle,
+        ) {
+            AuthScreen(
+                themePreference = savedTheme,
+                onToggleTheme = {
+                    val isCurrentlyDark = when (savedTheme) {
+                        ThemePreference.LIGHT -> false
+                        ThemePreference.DARK -> true
+                        ThemePreference.SYSTEM -> systemDark
+                    }
+                    val next = if (isCurrentlyDark) ThemePreference.LIGHT else ThemePreference.DARK
+                    scope.launch { themePrefs.setThemePreference(next) }
+                },
+                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            )
+        }
+    } else {
+        key(user.uid) {
+            AuthenticatedStudioApp(
+                currentUserId = user.uid,
+                userDisplayName = user.displayName,
+                userEmail = user.email,
+                userPhotoUrl = user.photoUrl?.toString(),
+                fallbackTheme = savedTheme,
+                fallbackStyle = savedStyle,
+                themePreferences = themePrefs,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedStudioApp(
+    currentUserId: String,
+    userDisplayName: String?,
+    userEmail: String?,
+    userPhotoUrl: String?,
+    fallbackTheme: ThemePreference,
+    fallbackStyle: PresentationStyle,
+    themePreferences: ThemePreferences,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val authorizationClient = remember(context) { Identity.getAuthorizationClient(context) }
+
+    val viewModel: StudioViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                StudioViewModel(
+                    repository = StudioRepository(db),
+                    currentUserId = currentUserId,
+                    themePreferences = themePreferences,
+                )
+            }
+        },
+    )
+
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            try {
+                val authResult = authorizationClient.getAuthorizationResultFromIntent(result.data!!)
+                val token = authResult.accessToken
+                if (!token.isNullOrBlank()) {
+                    viewModel.onDriveAuthorized(token, notifyUser = true)
+                } else {
+                    viewModel.onDriveAuthCancelledOrFailed("No se obtuvo permiso de Google Drive.")
+                }
+            } catch (e: Exception) {
+                viewModel.onDriveAuthCancelledOrFailed(e.localizedMessage ?: "No se pudo autorizar Google Drive.")
+            }
+        } else {
+            viewModel.onDriveAuthCancelledOrFailed("Autorización de Google Drive cancelada.")
+        }
+    }
+
+    val startDriveAuthorization: (Boolean) -> Unit = { notifyIfImmediate ->
+        authorizationClient.authorize(GoogleDriveAuthHelper.buildAuthorizationRequest())
+            .addOnSuccessListener { authResult ->
+                if (authResult.hasResolution()) {
+                    val pendingIntent = authResult.pendingIntent
+                    if (pendingIntent != null) {
+                        driveAuthLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+                    } else {
+                        viewModel.onDriveAuthCancelledOrFailed("No se pudo abrir la autorización de Google Drive.")
+                    }
+                } else {
+                    val token = authResult.accessToken
+                    if (!token.isNullOrBlank()) {
+                        viewModel.onDriveAuthorized(token, notifyUser = notifyIfImmediate)
+                    } else {
+                        viewModel.onDriveAuthCancelledOrFailed("No se obtuvo acceso a Google Drive.")
+                    }
+                }
+            }
+            .addOnFailureListener { err ->
+                if (notifyIfImmediate) {
+                    viewModel.onDriveAuthCancelledOrFailed(err.localizedMessage ?: "No se pudo conectar con Google Drive.")
+                }
+            }
+    }
+
+    val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
+    val photosState by viewModel.photosState.collectAsStateWithLifecycle()
+    val selectedSessionId by viewModel.selectedSessionId.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
+    val driveConnected by viewModel.driveConnected.collectAsStateWithLifecycle()
+    val driveAbout by viewModel.driveAbout.collectAsStateWithLifecycle()
+
+    val profile = (profileState as? UiState.Success)?.data
+    val sessions = (sessionsState as? UiState.Success)?.data ?: emptyList()
+    val selectedSession = remember(sessions, selectedSessionId) {
+        sessions.firstOrNull { it.id == selectedSessionId }
+    }
+
+    var currentTab by remember { mutableStateOf(AppTab.STUDIO) }
+    var overlay by remember { mutableStateOf(ActiveOverlay.NONE) }
+    var showStyleSheet by remember { mutableStateOf(false) }
+    var editingSession by remember { mutableStateOf<PhotoSession?>(null) }
+    var showEditorDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val activeTheme = profile?.themeEnum ?: fallbackTheme
+    val activeStyle = if (overlay == ActiveOverlay.CLIENT_GALLERY && selectedSession != null) {
+        selectedSession.styleEnum
+    } else {
+        profile?.styleEnum ?: fallbackStyle
+    }
+    val systemDark = isSystemInDarkTheme()
+    val resolvedDark = when (activeTheme) {
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+        ThemePreference.SYSTEM -> systemDark
+    }
+    val studioName = profile?.studioName?.ifBlank { userDisplayName?.ifBlank { "MagallSet" } ?: "MagallSet" }
+        ?: userDisplayName?.ifBlank { "MagallSet" }
+        ?: "MagallSet"
+
+    // Attempt silent Drive token restoration if the user already granted drive.file previously.
+    LaunchedEffect(currentUserId) {
+        authorizationClient.authorize(GoogleDriveAuthHelper.buildAuthorizationRequest())
+            .addOnSuccessListener { authResult ->
+                if (!authResult.hasResolution()) {
+                    val token = authResult.accessToken
+                    if (!token.isNullOrBlank()) {
+                        viewModel.onDriveAuthorized(token, notifyUser = false)
+                    }
+                }
+            }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.driveAuthRequests.collect {
+            startDriveAuthorization(true)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(sessionsState, selectedSessionId, overlay) {
+        if (sessionsState is UiState.Success && overlay != ActiveOverlay.NONE && selectedSession == null) {
+            overlay = ActiveOverlay.NONE
+            showShareDialog = false
+            viewModel.selectSession(null)
+        }
+    }
+
+    val toggleThemeQuick: () -> Unit = {
+        val next = if (resolvedDark) ThemePreference.LIGHT else ThemePreference.DARK
+        viewModel.setThemePreference(next, profile)
+    }
+
+    MagallSetTheme(
+        themePreference = activeTheme,
+        presentationStyle = activeStyle,
+    ) {
+        when {
+            overlay == ActiveOverlay.CLIENT_GALLERY && selectedSession != null -> {
+                val photos = (photosState as? UiState.Success)?.data ?: emptyList()
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                ) { innerPadding ->
+                    ClientGalleryScreen(
+                        session = selectedSession,
+                        photos = photos,
+                        studioName = studioName,
+                        activeStyle = selectedSession.styleEnum,
+                        onBack = { overlay = ActiveOverlay.SESSION_DETAIL },
+                        onOpenStylePicker = { showStyleSheet = true },
+                        onToggleTheme = toggleThemeQuick,
+                        onShareCatalog = { showShareDialog = true },
+                        onToggleFavorite = { photo ->
+                            viewModel.togglePhotoFavorite(selectedSession.id, photo)
+                        },
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
+            }
+            overlay == ActiveOverlay.SESSION_DETAIL && selectedSession != null -> {
+                Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
+                    SessionDetailScreen(
+                        session = selectedSession,
+                        photosState = photosState,
+                        uploadProgress = uploadProgress,
+                        driveConnected = driveConnected,
+                        onBack = {
+                            overlay = ActiveOverlay.NONE
+                            viewModel.selectSession(null)
+                        },
+                        onEditSession = {
+                            editingSession = selectedSession
+                            showEditorDialog = true
+                        },
+                        onDeleteSession = {
+                            viewModel.deleteSession(selectedSession.id) {
+                                overlay = ActiveOverlay.NONE
+                            }
+                        },
+                        onOpenClientView = { overlay = ActiveOverlay.CLIENT_GALLERY },
+                        onShareCatalog = { showShareDialog = true },
+                        onAddPickedPhotos = { uris, setName, size ->
+                            viewModel.addPickedLocalPhotos(context, selectedSession, uris, setName, size)
+                        },
+                        onAddUrlPhoto = { title, setName, url, aspect, camera, size ->
+                            viewModel.addPhoto(selectedSession, title, setName, url, aspect, null, camera, size)
+                        },
+                        onToggleFavorite = { photo, _ ->
+                            viewModel.togglePhotoFavorite(selectedSession.id, photo)
+                        },
+                        onDeletePhoto = { photo, _ ->
+                            viewModel.deletePhoto(selectedSession.id, photo)
+                        },
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
+            }
+            else -> {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useRail = maxWidth >= 600.dp
+                    Scaffold(
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            if (!useRail) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                ) {
+                                    AppTab.entries.forEach { tab ->
+                                        val selected = tab == currentTab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { currentTab = tab },
+                                            modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                                            icon = {
+                                                Icon(
+                                                    imageVector = when (tab) {
+                                                        AppTab.STUDIO -> if (selected) Icons.Filled.PhotoLibrary else Icons.Outlined.PhotoLibrary
+                                                        AppTab.STYLES -> if (selected) Icons.Filled.Palette else Icons.Outlined.Palette
+                                                        AppTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
+                                                    },
+                                                    contentDescription = tab.label,
+                                                )
+                                            },
+                                            label = { Text(tab.label) },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    ) { innerPadding ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                        ) {
+                            if (useRail) {
+                                NavigationRail(
+                                    header = {
+                                        MagallSetLogo(
+                                            tint = MaterialTheme.colorScheme.onBackground,
+                                            modifier = Modifier
+                                                .padding(vertical = 12.dp)
+                                                .size(28.dp),
+                                        )
+                                    },
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                ) {
+                                    AppTab.entries.forEach { tab ->
+                                        val selected = tab == currentTab
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { currentTab = tab },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = when (tab) {
+                                                        AppTab.STUDIO -> if (selected) Icons.Filled.PhotoLibrary else Icons.Outlined.PhotoLibrary
+                                                        AppTab.STYLES -> if (selected) Icons.Filled.Palette else Icons.Outlined.Palette
+                                                        AppTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
+                                                    },
+                                                    contentDescription = tab.label,
+                                                )
+                                            },
+                                            label = { Text(tab.label) },
+                                        )
+                                    }
+                                }
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                when (currentTab) {
+                                    AppTab.STUDIO -> StudioHomeScreen(
+                                        sessionsState = sessionsState,
+                                        profile = profile,
+                                        themePreference = activeTheme,
+                                        driveConnected = driveConnected,
+                                        driveAbout = driveAbout,
+                                        isBusy = isBusy,
+                                        onConnectDrive = {
+                                            if (driveConnected) viewModel.refreshDriveQuota(notifyOnSuccess = true)
+                                            else startDriveAuthorization(true)
+                                        },
+                                        onToggleTheme = toggleThemeQuick,
+                                        onOpenStylePicker = { showStyleSheet = true },
+                                        onCreateSession = {
+                                            editingSession = null
+                                            showEditorDialog = true
+                                        },
+                                        onLoadSample = { viewModel.loadSampleCollection() },
+                                        onOpenSession = { session ->
+                                            viewModel.selectSession(session.id)
+                                            overlay = ActiveOverlay.SESSION_DETAIL
+                                        },
+                                        onPreviewClient = { session ->
+                                            viewModel.selectSession(session.id)
+                                            overlay = ActiveOverlay.CLIENT_GALLERY
+                                        },
+                                    )
+                                    AppTab.STYLES -> StyleShowcaseScreen(
+                                        currentStyle = activeStyle,
+                                        currentTheme = activeTheme,
+                                        onSelectStyle = { style ->
+                                            viewModel.setDefaultPresentationStyle(style, profile)
+                                        },
+                                        onSelectTheme = { pref ->
+                                            viewModel.setThemePreference(pref, profile)
+                                        },
+                                    )
+                                    AppTab.SETTINGS -> StudioSettingsScreen(
+                                        profile = profile,
+                                        userDisplayName = userDisplayName,
+                                        userEmail = userEmail,
+                                        userPhotoUrl = userPhotoUrl,
+                                        driveConnected = driveConnected,
+                                        driveAbout = driveAbout,
+                                        currentTheme = activeTheme,
+                                        currentStyle = activeStyle,
+                                        isBusy = isBusy,
+                                        onConnectDrive = { startDriveAuthorization(true) },
+                                        onRefreshDriveQuota = { viewModel.refreshDriveQuota(notifyOnSuccess = true) },
+                                        onSelectTheme = { pref ->
+                                            viewModel.setThemePreference(pref, profile)
+                                        },
+                                        onSaveProfile = { name, tagline, email, ig, web, style, theme, exists ->
+                                            viewModel.saveProfile(name, tagline, email, ig, web, style, theme, exists)
+                                        },
+                                        onSignOut = {
+                                            viewModel.clearDriveSession()
+                                            signOutUser(credentialManager, scope)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showStyleSheet) {
+            StyleSelectorSheet(
+                currentStyle = activeStyle,
+                currentTheme = activeTheme,
+                onSelectStyle = { style ->
+                    if (overlay == ActiveOverlay.CLIENT_GALLERY && selectedSession != null) {
+                        viewModel.updateSessionStyle(selectedSession.id, style)
+                    } else {
+                        viewModel.setDefaultPresentationStyle(style, profile)
+                    }
+                    showStyleSheet = false
+                },
+                onSelectTheme = { pref ->
+                    viewModel.setThemePreference(pref, profile)
+                },
+                onDismiss = { showStyleSheet = false },
+            )
+        }
+
+        if (showEditorDialog) {
+            SessionEditorDialog(
+                existing = editingSession,
+                defaultStyle = activeStyle,
+                onDismiss = { showEditorDialog = false },
+                onSave = { title, client, cat, style, date, desc, cover, extUrl, sets, share, pub ->
+                    val existing = editingSession
+                    if (existing == null) {
+                        viewModel.createSession(
+                            title = title,
+                            clientName = client,
+                            category = cat,
+                            style = style,
+                            sessionDate = date,
+                            description = desc,
+                            coverImageUrl = cover,
+                            externalCatalogUrl = extUrl,
+                            sets = sets,
+                            shareCode = share,
+                            published = pub,
+                            onCreated = { newId ->
+                                showEditorDialog = false
+                                viewModel.selectSession(newId)
+                                overlay = ActiveOverlay.SESSION_DETAIL
+                            },
+                        )
+                    } else {
+                        viewModel.updateSession(
+                            sessionId = existing.id,
+                            title = title,
+                            clientName = client,
+                            category = cat,
+                            style = style,
+                            sessionDate = date,
+                            description = desc,
+                            coverImageUrl = cover,
+                            externalCatalogUrl = extUrl,
+                            sets = sets,
+                            shareCode = share,
+                            published = pub,
+                            onUpdated = { showEditorDialog = false },
+                        )
+                    }
+                },
+            )
+        }
+
+        if (showShareDialog && selectedSession != null) {
+            val photos = (photosState as? UiState.Success)?.data ?: emptyList()
+            ShareCatalogDialog(
+                session = selectedSession,
+                photos = photos,
+                studioName = studioName,
+                activeStyle = selectedSession.styleEnum,
+                isDark = resolvedDark,
+                driveConnected = driveConnected,
+                onPublishToDrive = {
+                    viewModel.publishCatalogToDrive(
+                        context = context,
+                        session = selectedSession,
+                        photos = photos,
+                        studioName = studioName,
+                        style = selectedSession.styleEnum,
+                        isDark = resolvedDark,
+                    )
+                },
+                onFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                onDismiss = { showShareDialog = false },
+            )
+        }
+    }
+}

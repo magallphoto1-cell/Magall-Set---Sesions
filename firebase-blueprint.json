@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "PhotographerProfile": {
+      "title": "PhotographerProfile",
+      "description": "Configuración y marca del estudio fotográfico.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID del fotógrafo propietario." },
+        "studioName": { "type": "string", "description": "Nombre comercial del estudio." },
+        "tagline": { "type": "string", "description": "Lema o subtítulo opcional." },
+        "contactEmail": { "type": "string", "description": "Correo de contacto opcional." },
+        "instagramHandle": { "type": "string", "description": "Usuario de Instagram opcional." },
+        "websiteUrl": { "type": "string", "description": "Sitio web o dominio opcional." },
+        "defaultPresentationStyle": {
+          "type": "string",
+          "enum": ["MINIMALISTA", "FUTURISTA", "EDITORIAL", "GALERIA", "CINEMATOGRAFICO"]
+        },
+        "themePreference": {
+          "type": "string",
+          "enum": ["SYSTEM", "LIGHT", "DARK"]
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "studioName", "defaultPresentationStyle", "themePreference", "createdAt", "updatedAt"]
+    },
+    "PhotoSession": {
+      "title": "PhotoSession",
+      "description": "Colección o sesión fotográfica compartible como catálogo de clientes estilo Pixieset.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID del fotógrafo propietario." },
+        "title": { "type": "string", "description": "Título de la sesión." },
+        "clientName": { "type": "string", "description": "Nombre del cliente o pareja." },
+        "category": {
+          "type": "string",
+          "enum": ["BODAS", "RETRATOS", "MODA", "ARQUITECTURA", "PRODUCTO", "EVENTOS"]
+        },
+        "presentationStyle": {
+          "type": "string",
+          "enum": ["MINIMALISTA", "FUTURISTA", "EDITORIAL", "GALERIA", "CINEMATOGRAFICO"]
+        },
+        "shareCode": { "type": "string", "description": "Código corto único para enlace del catálogo." },
+        "sessionDate": { "type": "string", "description": "Fecha legible de la sesión." },
+        "description": { "type": "string", "description": "Nota editorial para el cliente." },
+        "coverImageUrl": { "type": "string", "description": "URL HTTPS o clave preset de portada." },
+        "externalCatalogUrl": { "type": "string", "description": "Enlace web público opcional donde el fotógrafo alojó el catálogo." },
+        "sets": { "type": "array", "description": "Pestañas de la galería (ej. Destacados, Ceremonia, Retratos)." },
+        "photoCount": { "type": "integer", "description": "Cantidad de fotos en la colección." },
+        "favoriteCount": { "type": "integer", "description": "Cantidad de favoritas marcadas por el cliente." },
+        "published": { "type": "boolean", "description": "Indica si la colección está lista para entregar." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "clientName", "category", "presentationStyle", "shareCode", "sessionDate", "coverImageUrl", "sets", "photoCount", "favoriteCount", "published", "createdAt", "updatedAt"]
+    },
+    "SessionPhoto": {
+      "title": "SessionPhoto",
+      "description": "Fotografía individual dentro de una sesión.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID del fotógrafo propietario." },
+        "sessionId": { "type": "string", "description": "ID de la sesión padre." },
+        "title": { "type": "string", "description": "Título o código de archivo." },
+        "setName": { "type": "string", "description": "Sección o set de galería (estilo Pixieset)." },
+        "caption": { "type": "string", "description": "Descripción opcional." },
+        "imageUrl": { "type": "string", "description": "URL HTTPS, clave preset o URI local." },
+        "aspectRatio": { "type": "string", "enum": ["4:3", "3:4", "16:9", "1:1"] },
+        "cameraMeta": { "type": "string", "description": "Metadatos de cámara opcionales." },
+        "sortOrder": { "type": "integer", "description": "Orden de visualización." },
+        "clientFavorite": { "type": "boolean", "description": "Favorita seleccionada." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "sessionId", "title", "setName", "imageUrl", "aspectRatio", "sortOrder", "clientFavorite", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/PhotographerProfile" },
+      "description": "Perfil y preferencias de estilo/tema del fotógrafo."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PhotoSession" },
+      "description": "Sesiones y colecciones fotográficas del usuario autenticado."
+    },
+    "/users/{userId}/sessions/{sessionId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/SessionPhoto" },
+      "description": "Fotografías de cada sesión organizadas por sets."
+    }
+  }
+}

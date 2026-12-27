@@ -1,0 +1,6 @@
+{
+  "name": "MagallSet",
+  "description": "Plataforma para fotógrafos con galerías de clientes estilo Pixieset, múltiples estilos de presentación, modo claro/oscuro y catálogo web compartible.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,231 @@
+package com.example.ui.client
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Html
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.net.toUri
+import com.example.data.PhotoSession
+import com.example.data.PresentationStyle
+import com.example.data.SessionPhoto
+import com.example.data.WebCatalogExporter
+import com.example.ui.components.MagallSetLogo
+
+@Composable
+fun ShareCatalogDialog(
+    session: PhotoSession,
+    photos: List<SessionPhoto>,
+    studioName: String,
+    activeStyle: PresentationStyle,
+    isDark: Boolean,
+    driveConnected: Boolean,
+    onPublishToDrive: () -> Unit,
+    onFeedback: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val webUrl = session.externalCatalogUrl
+        ?.trim()
+        ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+    val isDriveUrl = webUrl?.contains("drive.google.com", ignoreCase = true) == true
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(22.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MagallSetLogo(
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "ENTREGAR CATÁLOGO",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = session.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Guarda y comparte esta galería estilo ${activeStyle.displayName} desde tu Google Drive para que ${session.clientName} la vea sin descargar la app.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(18.dp))
+
+                Button(
+                    onClick = {
+                        onPublishToDrive()
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("publish_to_drive_button"),
+                ) {
+                    Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (driveConnected) "SUBIR CATÁLOGO A MI DRIVE" else "CONECTAR Y SUBIR A DRIVE")
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        WebCatalogExporter.exportAndShareHtml(
+                            context = context,
+                            session = session,
+                            photos = photos,
+                            studioName = studioName,
+                            style = activeStyle,
+                            isDark = isDark,
+                        ).onSuccess {
+                            onFeedback("Catálogo web HTML listo para enviar.")
+                        }.onFailure {
+                            onFeedback(it.message ?: "No se pudo exportar el catálogo.")
+                        }
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("export_html_catalog_button"),
+                ) {
+                    Icon(Icons.Outlined.Html, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("EXPORTAR ARCHIVO WEB (.HTML)")
+                }
+
+                if (webUrl != null) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, webUrl.toUri())
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                onFeedback("No se pudo abrir el enlace.")
+                            }
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isDriveUrl) "ABRIR CARPETA EN DRIVE" else "ABRIR ENLACE WEB")
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        val textToCopy = webUrl
+                            ?: "Catálogo \"${session.title}\" de $studioName · Código: ${session.shareCode} (súbelo a tu Google Drive o exporta el archivo HTML desde MagallSet)."
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("MagallSet", textToCopy))
+                        onFeedback(if (webUrl != null) "Enlace copiado al portapapeles." else "Resumen copiado al portapapeles.")
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("copy_catalog_link_button"),
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isDriveUrl) "COPIAR ENLACE DE GOOGLE DRIVE" else if (webUrl != null) "COPIAR ENLACE WEB" else "COPIAR CÓDIGO / RESUMEN")
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        val message = buildString {
+                            append("Hola ${session.clientName},\n\n")
+                            append("Tu galería \"${session.title}\" de $studioName está lista (estilo ${activeStyle.displayName}, ${photos.size} fotos).\n")
+                            if (webUrl != null) {
+                                append("\nÁbrela directamente en tu navegador sin descargar ninguna app:\n$webUrl")
+                            } else {
+                                append("\nCódigo de colección: ${session.shareCode}")
+                            }
+                        }
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Tu sesión: ${session.title}")
+                            putExtra(Intent.EXTRA_TEXT, message)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Enviar mensaje al cliente"))
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("ENVIAR MENSAJE AL CLIENTE")
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Cerrar")
+                    }
+                }
+            }
+        }
+    }
+}

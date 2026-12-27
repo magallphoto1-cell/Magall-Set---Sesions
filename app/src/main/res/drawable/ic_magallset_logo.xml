@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left vertical bar (from bridge down to bottom) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M43,52h4.5v39H43z" />
+    <!-- Center vertical bar -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M51.75,35h4.5v39h-4.5z" />
+    <!-- Right vertical bar (from top past bridge) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M60.5,17h4.5v44.5h-4.5z" />
+    <!-- Horizontal connecting bridge -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M43,52h22v4.5H43z" />
+</vector>

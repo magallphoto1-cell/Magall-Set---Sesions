@@ -1,0 +1,205 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStyle(style) {
+      return style in ['MINIMALISTA', 'FUTURISTA', 'EDITORIAL', 'GALERIA', 'CINEMATOGRAFICO'];
+    }
+
+    function isValidTheme(theme) {
+      return theme in ['SYSTEM', 'LIGHT', 'DARK'];
+    }
+
+    function isValidCategory(category) {
+      return category in ['BODAS', 'RETRATOS', 'MODA', 'ARQUITECTURA', 'PRODUCTO', 'EVENTOS'];
+    }
+
+    function isValidAspect(ratio) {
+      return ratio in ['4:3', '3:4', '16:9', '1:1'];
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.studioName is string && data.studioName.size() >= 1 && data.studioName.size() <= 60 &&
+             isValidOptionalString(data, 'tagline', 120) &&
+             isValidOptionalString(data, 'contactEmail', 120) &&
+             isValidOptionalString(data, 'instagramHandle', 60) &&
+             isValidOptionalString(data, 'websiteUrl', 250) &&
+             isValidStyle(data.defaultPresentationStyle) &&
+             isValidTheme(data.themePreference) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 60 &&
+             isValidCategory(data.category) &&
+             isValidStyle(data.presentationStyle) &&
+             data.shareCode is string && data.shareCode.size() >= 4 && data.shareCode.size() <= 32 &&
+             data.shareCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.sessionDate is string && data.sessionDate.size() >= 1 && data.sessionDate.size() <= 32 &&
+             isValidOptionalString(data, 'description', 300) &&
+             data.coverImageUrl is string && data.coverImageUrl.size() <= 600 &&
+             isValidOptionalString(data, 'externalCatalogUrl', 400) &&
+             data.sets is list && data.sets.size() <= 8 && (data.sets.size() == 0 || data.sets[0] is string) &&
+             data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 500 &&
+             data.favoriteCount is int && data.favoriteCount >= 0 && data.favoriteCount <= 500 &&
+             data.published is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPhoto(data, userId, sessionId) {
+      return data.userId is string && data.userId == userId &&
+             data.sessionId is string && data.sessionId == sessionId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.setName is string && data.setName.size() >= 1 && data.setName.size() <= 40 &&
+             isValidOptionalString(data, 'caption', 200) &&
+             data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 600 &&
+             isValidAspect(data.aspectRatio) &&
+             isValidOptionalString(data, 'cameraMeta', 100) &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.clientFavorite is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Photographer Profile
+    match /users/{userId}/profile/{docId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(docId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       docId == 'info' &&
+                       isValidProfile(incoming(), userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'studioName', 'defaultPresentationStyle',
+                         'themePreference', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'studioName', 'tagline', 'contactEmail',
+                         'instagramHandle', 'websiteUrl', 'defaultPresentationStyle',
+                         'themePreference', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       isValidProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'studioName', 'tagline', 'contactEmail', 'instagramHandle',
+                         'websiteUrl', 'defaultPresentationStyle', 'themePreference', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(docId);
+    }
+
+    // Photographer Sessions (Pixieset-style collections)
+    match /users/{userId}/sessions/{sessionId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(sessionId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       isValidSession(incoming(), userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'clientName', 'category',
+                         'presentationStyle', 'shareCode', 'sessionDate',
+                         'coverImageUrl', 'sets', 'photoCount', 'favoriteCount',
+                         'published', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'clientName', 'category',
+                         'presentationStyle', 'shareCode', 'sessionDate',
+                         'description', 'coverImageUrl', 'externalCatalogUrl',
+                         'sets', 'photoCount', 'favoriteCount', 'published',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       isValidSession(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'clientName', 'category', 'presentationStyle',
+                         'shareCode', 'sessionDate', 'description', 'coverImageUrl',
+                         'externalCatalogUrl', 'sets', 'photoCount', 'favoriteCount',
+                         'published', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(sessionId);
+
+      // Photos within a session
+      match /photos/{photoId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(photoId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidId(photoId) &&
+                         isValidPhoto(incoming(), userId, sessionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'sessionId', 'title', 'setName',
+                           'imageUrl', 'aspectRatio', 'sortOrder',
+                           'clientFavorite', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'sessionId', 'title', 'setName',
+                           'caption', 'imageUrl', 'aspectRatio', 'cameraMeta',
+                           'sortOrder', 'clientFavorite', 'createdAt', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidId(photoId) &&
+                         isValidPhoto(incoming(), userId, sessionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().sessionId == existing().sessionId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'setName', 'caption', 'imageUrl',
+                           'aspectRatio', 'cameraMeta', 'sortOrder',
+                           'clientFavorite', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(photoId);
+      }
+    }
+  }
+}

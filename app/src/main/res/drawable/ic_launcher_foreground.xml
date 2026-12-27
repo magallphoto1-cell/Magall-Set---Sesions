@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Scaled cleanly inside the 66dp safe zone (y: 22..86) -->
+    <!-- Left bar -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M44,52h4v34h-4z" />
+    <!-- Center bar -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M52,37h4v34h-4z" />
+    <!-- Right bar -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M60,22h4v40h-4z" />
+    <!-- Horizontal bridge -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M44,52h20v4h-20z" />
+</vector>
