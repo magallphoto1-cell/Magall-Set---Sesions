@@ -176,7 +176,28 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val raw = e.message.orEmpty()
+            val lower = raw.lowercase()
+            val isExplicitUserCancel = raw.isBlank() ||
+                lower.contains("activity is cancelled by the user") ||
+                lower.contains("activity is canceled by the user") ||
+                lower.contains("user cancelled") ||
+                lower.contains("user canceled") ||
+                lower.contains("canceled by user") ||
+                lower.contains("cancelled by user")
+            if (isExplicitUserCancel) {
+                onAuthCancelled()
+            } else {
+                val friendly = when {
+                    lower.contains("28444") || lower.contains("developer console") || lower.contains("not set up") ->
+                        "Error de firma SHA-1 / configuración OAuth. Verifica que el APK use debug.keystore.base64 de este proyecto. ($raw)"
+                    lower.contains("16") || lower.contains("reauth") ->
+                        "No se pudo validar esta cuenta de Google ($raw). Prueba con tu cuenta principal o revisa los usuarios de prueba en Firebase/Google Cloud."
+                    else ->
+                        "No se pudo completar el acceso con Google: $raw"
+                }
+                onAuthError(friendly)
+            }
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials available: ${e.message}", e)
             onAuthError("No se encontró ninguna cuenta de Google en este dispositivo. Agrega una cuenta en Ajustes e inténtalo de nuevo.")
@@ -184,7 +205,16 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "No se pudo iniciar sesión con Google.")
+            val raw = e.localizedMessage ?: e.javaClass.simpleName
+            val lower = raw.lowercase()
+            val friendly = when {
+                lower.contains("28444") || lower.contains("developer console") || lower.contains("10:") ->
+                    "Error de firma SHA-1 / OAuth en el APK. Verifica debug.keystore.base64 y app/google-services.json. ($raw)"
+                lower.contains("16") || lower.contains("reauth") ->
+                    "No se pudo autenticar esta cuenta de Google ($raw). Intenta con tu cuenta principal."
+                else -> raw
+            }
+            onAuthError(friendly)
         }
     }
 }

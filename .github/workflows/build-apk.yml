@@ -59,14 +59,26 @@ jobs:
               fi
             fi
           fi
+          if [ "$KEYSTORE_OK" -eq 0 ] && [ -n "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" ]; then
+            if echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d '\r\n ' | base64 -d > debug.keystore 2>/dev/null; then
+              if keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+                KEYSTORE_OK=1
+                echo "debug.keystore restaurado y validado desde secreto DEBUG_KEYSTORE_BASE64"
+              fi
+            fi
+          fi
           if [ "$KEYSTORE_OK" -eq 0 ]; then
             rm -f debug.keystore
             keytool -genkeypair -noprompt -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            echo "debug.keystore temporal generado"
+            echo "::warning::debug.keystore.base64 no está en el repositorio ni en secrets. Se generó un debug.keystore temporal y Google Sign-In/Drive fallará por SHA-1 distinto."
           fi
+          SHA1_FP="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA1:' | head -n 1 || true)"
+          echo "Firma usada -> $SHA1_FP"
+          echo "### Firma de depuración" >> "$GITHUB_STEP_SUMMARY"
+          echo "- $SHA1_FP" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compilar APK de depuración
         run: |
