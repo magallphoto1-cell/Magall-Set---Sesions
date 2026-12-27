@@ -12,21 +12,21 @@ jobs:
 
     steps:
       - name: Descargar código fuente
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
+          cache: 'gradle'
 
-      - name: Verificar Android SDK y aceptar licencias
+      - name: Instalar Android SDK 37 y aceptar licencias
         run: |
           set +o pipefail
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "ANDROID_HOME=$SDK_DIR"
           if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
-            echo "Android SDK no encontrado en el runner."
+            echo "::error::Android SDK no encontrado en el runner."
             exit 1
           fi
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
@@ -34,31 +34,49 @@ jobs:
           SDKM="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1)"
           if [ -n "$SDKM" ]; then
             yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+            "$SDKM" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || true
           fi
-
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
+          echo "Plataformas instaladas:"
+          ls "$SDK_DIR/platforms" || true
+          echo "Build tools instaladas:"
+          ls "$SDK_DIR/build-tools" || true
 
       - name: Preparar firma de depuración (debug.keystore)
         run: |
+          KEYSTORE_OK=0
           if [ -f "debug.keystore.base64" ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "debug.keystore restaurado desde debug.keystore.base64"
-          elif [ ! -f "debug.keystore" ]; then
+            if tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null; then
+              if keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+                KEYSTORE_OK=1
+                echo "debug.keystore restaurado y validado desde debug.keystore.base64"
+              fi
+            fi
+          fi
+          if [ "$KEYSTORE_OK" -eq 0 ]; then
+            rm -f debug.keystore
             keytool -genkeypair -noprompt -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            echo "debug.keystore temporal creado"
+            echo "debug.keystore temporal generado"
           fi
 
       - name: Compilar APK de depuración
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+          chmod +x ./gradlew
+          set -o pipefail
+          if ! ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle_build.log; then
+            {
+              echo "### Error al compilar MagallSet APK"
+              echo '```text'
+              tail -n 80 gradle_build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            ERR_LINE="$(grep -E 'FAILURE:|What went wrong:|Could not |error:|ERROR:|Exception:' gradle_build.log | head -n 5 | tr '\n' ' ')"
+            if [ -n "$ERR_LINE" ]; then
+              echo "::error::${ERR_LINE:0:400}"
+            fi
+            exit 1
           fi
 
       - name: Publicar APK descargable
