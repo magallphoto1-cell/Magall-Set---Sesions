@@ -36,10 +36,17 @@ jobs:
             yes | "$SDKM" --licenses > /dev/null 2>&1 || true
             "$SDKM" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || true
           fi
-          echo "Plataformas instaladas:"
-          ls "$SDK_DIR/platforms" || true
-          echo "Build tools instaladas:"
-          ls "$SDK_DIR/build-tools" || true
+
+      - name: Verificar google-services.json
+        run: |
+          if [ ! -f "app/google-services.json" ]; then
+            if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
+              echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | tr -d '\r\n ' | base64 -d > app/google-services.json
+              echo "app/google-services.json restaurado desde secreto de GitHub."
+            else
+              echo "::warning::app/google-services.json no está en el repositorio; el APK se compilará, pero para Google Sign-In/Firebase añade app/google-services.json o el secreto GOOGLE_SERVICES_JSON_BASE64."
+            fi
+          fi
 
       - name: Preparar firma de depuración (debug.keystore)
         run: |
@@ -66,15 +73,17 @@ jobs:
           chmod +x ./gradlew
           set -o pipefail
           if ! ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle_build.log; then
+            ERR_LINES="$(grep -E '^e: |Unresolved reference|Compilation error|FAILURE:|What went wrong:' gradle_build.log | head -n 15 | tr '\n' ' ')"
             {
               echo "### Error al compilar MagallSet APK"
               echo '```text'
-              tail -n 80 gradle_build.log
+              grep -E '^e: |Unresolved reference|Compilation error' gradle_build.log | head -n 40 || true
+              echo '--- Ultimas lineas ---'
+              tail -n 60 gradle_build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            ERR_LINE="$(grep -E 'FAILURE:|What went wrong:|Could not |error:|ERROR:|Exception:' gradle_build.log | head -n 5 | tr '\n' ' ')"
-            if [ -n "$ERR_LINE" ]; then
-              echo "::error::${ERR_LINE:0:400}"
+            if [ -n "$ERR_LINES" ]; then
+              echo "::error::${ERR_LINES:0:450}"
             fi
             exit 1
           fi

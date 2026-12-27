@@ -172,7 +172,10 @@ private fun AuthenticatedStudioApp(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                val dbIdRes = app.resources.getIdentifier("firestore_database_id", "string", app.packageName)
+                val dbId = if (dbIdRes != 0) app.getString(dbIdRes) else ""
+                check(dbId.isNotBlank()) { "Falta configurar firestore_database_id en firebase_applet_config.xml." }
+                val db = FirebaseFirestore.getInstance(dbId)
                 StudioViewModel(
                     repository = StudioRepository(db),
                     currentUserId = currentUserId,
