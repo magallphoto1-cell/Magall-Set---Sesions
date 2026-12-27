@@ -8,7 +8,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Descargar código fuente
@@ -20,11 +20,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Aceptar licencias de Android SDK
-        run: yes | sdkmanager --licenses || true
+      - name: Verificar Android SDK y aceptar licencias
+        run: |
+          set +o pipefail
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK_DIR"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            echo "Android SDK no encontrado en el runner."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKM="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1)"
+          if [ -n "$SDKM" ]; then
+            yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          fi
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -33,18 +43,23 @@ jobs:
         run: |
           if [ -f "debug.keystore.base64" ]; then
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "debug.keystore restaurado desde debug.keystore.base64"
           elif [ ! -f "debug.keystore" ]; then
-            keytool -genkeypair -v -keystore debug.keystore \
+            keytool -genkeypair -noprompt -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            echo "debug.keystore temporal creado"
           fi
 
-      - name: Dar permiso de ejecución a gradlew
-        run: chmod +x gradlew
-
       - name: Compilar APK de depuración
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Publicar APK descargable
         uses: actions/upload-artifact@v4
