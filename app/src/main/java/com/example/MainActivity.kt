@@ -14,16 +14,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -32,6 +40,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,7 +83,9 @@ import com.example.ui.studio.StudioViewModel
 import com.example.ui.theme.MagallSetTheme
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
@@ -109,7 +120,83 @@ private fun MagallSetRoot() {
     val savedTheme by themePrefs.themePreference.collectAsStateWithLifecycle(initialValue = ThemePreference.SYSTEM)
     val savedStyle by themePrefs.presentationStyle.collectAsStateWithLifecycle(initialValue = PresentationStyle.MINIMALISTA)
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseReady = remember(context) {
+        try {
+            FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    val systemDark = isSystemInDarkTheme()
+    val resolvedDark = when (savedTheme) {
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+        ThemePreference.SYSTEM -> systemDark
+    }
+    val toggleLocalTheme: () -> Unit = {
+        val next = if (resolvedDark) ThemePreference.LIGHT else ThemePreference.DARK
+        scope.launch { themePrefs.setThemePreference(next) }
+    }
+
+    if (!firebaseReady) {
+        MagallSetTheme(
+            themePreference = savedTheme,
+            presentationStyle = savedStyle,
+        ) {
+            Scaffold { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Modo vista previa: agrega app/google-services.json para activar Google Sign-In y Drive.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = toggleLocalTheme) {
+                                Icon(
+                                    imageVector = if (resolvedDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                                    contentDescription = "Cambiar modo claro u oscuro",
+                                )
+                            }
+                        }
+                    }
+                    StyleShowcaseScreen(
+                        currentStyle = savedStyle,
+                        currentTheme = savedTheme,
+                        onSelectStyle = { style ->
+                            scope.launch { themePrefs.setPresentationStyle(style) }
+                        },
+                        onSelectTheme = { pref ->
+                            scope.launch { themePrefs.setThemePreference(pref) }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
         Firebase.auth.addAuthStateListener(listener)
@@ -117,7 +204,6 @@ private fun MagallSetRoot() {
     }
 
     val user = currentUser
-    val systemDark = isSystemInDarkTheme()
     if (user == null) {
         MagallSetTheme(
             themePreference = savedTheme,
@@ -125,15 +211,7 @@ private fun MagallSetRoot() {
         ) {
             AuthScreen(
                 themePreference = savedTheme,
-                onToggleTheme = {
-                    val isCurrentlyDark = when (savedTheme) {
-                        ThemePreference.LIGHT -> false
-                        ThemePreference.DARK -> true
-                        ThemePreference.SYSTEM -> systemDark
-                    }
-                    val next = if (isCurrentlyDark) ThemePreference.LIGHT else ThemePreference.DARK
-                    scope.launch { themePrefs.setThemePreference(next) }
-                },
+                onToggleTheme = toggleLocalTheme,
                 onAuthSuccess = { currentUser = Firebase.auth.currentUser },
             )
         }
