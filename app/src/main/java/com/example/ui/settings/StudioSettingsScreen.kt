@@ -2,6 +2,7 @@ package com.example.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,8 +56,11 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.DriveAboutInfo
 import com.example.data.PhotographerProfile
+import com.example.data.PinVerifyResult
 import com.example.data.PresentationStyle
 import com.example.data.ThemePreference
+import com.example.ui.auth.PinDialogAction
+import com.example.ui.auth.PinSetupDialog
 import com.example.ui.components.MagallSetLogo
 import com.example.ui.components.ThemeSegmentedControl
 import java.util.Locale
@@ -79,9 +89,17 @@ fun StudioSettingsScreen(
         themePreference: ThemePreference,
         isExisting: Boolean,
     ) -> Unit,
+    pinEnabled: Boolean,
+    onVerifyPin: suspend (String) -> PinVerifyResult,
+    onSavePin: suspend (String) -> Unit,
+    onDisablePin: suspend () -> Unit,
+    onLockNow: () -> Unit,
+    onPinFeedback: (String) -> Unit,
+    onOpenLegal: (LegalPolicyTab) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var activePinDialog by remember { mutableStateOf<PinDialogAction?>(null) }
     var studioName by remember { mutableStateOf(profile?.studioName ?: userDisplayName?.ifBlank { "MagallSet" } ?: "MagallSet") }
     var tagline by remember { mutableStateOf(profile?.tagline ?: "Fotografía Editorial & Colecciones Digitales") }
     var contactEmail by remember { mutableStateOf(profile?.contactEmail ?: userEmail ?: "") }
@@ -356,6 +374,148 @@ fun StudioSettingsScreen(
             }
 
             Spacer(Modifier.height(24.dp))
+            Text(
+                text = "ACCESO RÁPIDO CON PIN",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (pinEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_pin_card"),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (pinEnabled) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                            contentDescription = null,
+                            tint = if (pinEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (pinEnabled) "PIN de 4 dígitos activo" else "Abrir con PIN en vez de tu correo",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (pinEnabled) {
+                                    "Al reabrir la app ingresarás solo tu PIN. Tu sesión de Google se mantiene vinculada."
+                                } else {
+                                    "No necesitas volver a elegir tu correo cada vez. Activa un PIN para entrar rápido y seguro."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (pinEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onLockNow,
+                                shape = RoundedCornerShape(2.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_pin_lock_now_button"),
+                            ) {
+                                Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("BLOQUEAR AHORA CON PIN")
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { activePinDialog = PinDialogAction.CHANGE },
+                                    shape = RoundedCornerShape(2.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_pin_change_button"),
+                                ) {
+                                    Text("CAMBIAR PIN")
+                                }
+                                OutlinedButton(
+                                    onClick = { activePinDialog = PinDialogAction.DISABLE },
+                                    shape = RoundedCornerShape(2.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_pin_disable_button"),
+                                ) {
+                                    Text("DESACTIVAR")
+                                }
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = { activePinDialog = PinDialogAction.ENABLE },
+                            shape = RoundedCornerShape(2.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_pin_enable_button"),
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("ACTIVAR PIN DE 4 DÍGITOS")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "LEGAL Y SEGURIDAD",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column {
+                    LegalMenuRow(
+                        icon = Icons.Outlined.Shield,
+                        title = "Política de seguridad",
+                        subtitle = "Permisos de Google Drive, cifrado y privacidad",
+                        testTag = "settings_legal_security",
+                        onClick = { onOpenLegal(LegalPolicyTab.SECURITY) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    LegalMenuRow(
+                        icon = Icons.Outlined.Cookie,
+                        title = "Política de cookies",
+                        subtitle = "Sin cookies de seguimiento; banner no requerido",
+                        testTag = "settings_legal_cookies",
+                        onClick = { onOpenLegal(LegalPolicyTab.COOKIES) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    LegalMenuRow(
+                        icon = Icons.Outlined.Description,
+                        title = "Términos y condiciones",
+                        subtitle = "Propiedad intelectual, enlaces y uso aceptable",
+                        testTag = "settings_legal_terms",
+                        onClick = { onOpenLegal(LegalPolicyTab.TERMS) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 OutlinedButton(
                     onClick = onSignOut,
@@ -372,5 +532,65 @@ fun StudioSettingsScreen(
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    val dialogAction = activePinDialog
+    if (dialogAction != null) {
+        PinSetupDialog(
+            action = dialogAction,
+            onVerifyCurrent = onVerifyPin,
+            onSaveNewPin = onSavePin,
+            onDisablePin = onDisablePin,
+            onDismiss = { activePinDialog = null },
+            onCompleted = { msg ->
+                activePinDialog = null
+                onPinFeedback(msg)
+            },
+        )
+    }
+}
+
+@Composable
+private fun LegalMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(testTag),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = "Abrir $title",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

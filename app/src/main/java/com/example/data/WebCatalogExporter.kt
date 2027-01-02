@@ -12,7 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
- * Generates a complete, standalone, responsive Pixieset-inspired HTML5 web catalog
+ * Generates a complete, standalone, responsive editorial HTML5 web catalog
  * matching the chosen presentation style and light/dark mode so clients can view
  * and filter the photo session in any browser without installing the Android app.
  */
@@ -150,6 +150,14 @@ object WebCatalogExporter {
   footer{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:42px 20px;color:var(--muted);font-size:11px;letter-spacing:2px;text-transform:uppercase;border-top:1px solid var(--line);margin-top:24px}
   .footer-brand{display:flex;align-items:center;gap:8px}
   .drive-link{display:inline-block;padding:10px 22px;border:1px solid var(--accent);border-radius:var(--radius);color:var(--fg);text-decoration:none;font-size:10px;letter-spacing:2px;text-transform:uppercase}
+  .legal-link{background:none;border:none;color:var(--muted);font-size:10px;letter-spacing:1.6px;text-transform:uppercase;text-decoration:underline;cursor:pointer;min-height:44px;padding:8px 12px}
+  .legal-modal{display:none;position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.72);align-items:center;justify-content:center;padding:20px}
+  .legal-modal.open{display:flex}
+  .legal-box{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius);max-width:560px;width:100%;max-height:82vh;overflow-y:auto;padding:24px;text-align:left;line-height:1.55;font-size:13px}
+  .legal-box h2{font-family:$titleFont;font-size:17px;letter-spacing:1.6px;text-transform:uppercase;margin-bottom:12px}
+  .legal-box h3{font-size:11px;letter-spacing:1.8px;text-transform:uppercase;color:var(--accent);margin:14px 0 4px}
+  .legal-box p{color:var(--muted);font-size:12.5px}
+  .legal-close{margin-top:18px;width:100%;min-height:44px;background:none;border:1px solid var(--line);color:var(--fg);text-transform:uppercase;letter-spacing:2px;font-size:11px;cursor:pointer;border-radius:var(--radius)}
   .hidden{display:none!important}
 </style>
 </head>
@@ -197,7 +205,20 @@ ${if (safeDesc.isNotBlank()) """<p class="desc">$safeDesc</p>""" else ""}
   <div class="lb-meta" id="lb-meta"></div>
 </div>
 
-<footer>$driveLinkHtml<div class="footer-brand">$logoSvg<span>$safeStudio · MagallSet</span></div></footer>
+<footer>$driveLinkHtml<div class="footer-brand">$logoSvg<span>$safeStudio · MagallSet</span></div><button class="legal-link" type="button" onclick="openLegal()">Seguridad, cookies y términos</button></footer>
+
+<div class="legal-modal" id="legalModal" role="dialog" aria-modal="true" aria-labelledby="legalTitle" onclick="if(event.target===this)closeLegal()">
+  <div class="legal-box">
+    <h2 id="legalTitle">Aviso legal y privacidad</h2>
+    <h3>Política de cookies</h3>
+    <p>Este catálogo web HTML5 no utiliza cookies, analítica, publicidad ni almacenamiento local (localStorage/sessionStorage). Las favoritas marcadas permanecen únicamente en la memoria de esta pestaña mientras está abierta. No se requiere banner de consentimiento para este archivo.</p>
+    <h3>Seguridad y servicios externos</h3>
+    <p>Si el catálogo carga imágenes o enlaces desde Google Drive u otro dominio HTTPS, esos servicios externos pueden aplicar sus propias cookies técnicas o políticas de privacidad.</p>
+    <h3>Términos y propiedad intelectual</h3>
+    <p>Todas las fotografías pertenecen a $safeStudio. Su acceso se concede únicamente para visualización personal conforme al acuerdo con el estudio; queda prohibida su reproducción o uso comercial sin autorización.</p>
+    <button class="legal-close" type="button" onclick="closeLegal()">Cerrar</button>
+  </div>
+</div>
 
 <script>
 const PHOTOS = [$photosJs];
@@ -280,9 +301,17 @@ lb.addEventListener('touchend', e => {
   if (Math.abs(dx) > 48) stepLb(dx < 0 ? 1 : -1);
 }, {passive: true});
 
+function openLegal() {
+  document.getElementById('legalModal').classList.add('open');
+}
+
+function closeLegal() {
+  document.getElementById('legalModal').classList.remove('open');
+}
+
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeLegal(); closeLb(); return; }
   if (!lb.classList.contains('open')) return;
-  if (e.key === 'Escape') closeLb();
   if (e.key === 'ArrowRight') stepLb(1);
   if (e.key === 'ArrowLeft') stepLb(-1);
 });
@@ -334,13 +363,21 @@ document.addEventListener('keydown', e => {
                 "${context.packageName}.fileprovider",
                 outFile,
             )
+            val directUrl = session.externalCatalogUrl
+                ?.trim()
+                ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/html"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, "Catálogo fotográfico: ${session.title}")
                 putExtra(
                     Intent.EXTRA_TEXT,
-                    "Hola ${session.clientName}, aquí tienes el catálogo interactivo de tu sesión \"${session.title}\" (estilo ${style.displayName}). Ábrelo directamente en tu navegador, no necesitas descargar ninguna app.",
+                    buildString {
+                        append("Hola ${session.clientName}, aquí tienes la vista de cliente de tu sesión \"${session.title}\" (estilo ${style.displayName}). Ábrela directamente en tu navegador, no necesitas descargar ninguna app.")
+                        if (directUrl != null) {
+                            append("\n\nEnlace directo:\n$directUrl")
+                        }
+                    },
                 )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }

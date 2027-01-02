@@ -126,7 +126,7 @@ fun ClientGalleryScreen(
                 .fillMaxSize()
                 .navigationBarsPadding(),
         ) {
-            // 1. FULL-BLEED PIXIESET COVER HERO
+            // 1. FULL-BLEED EDITORIAL COVER HERO
             item(key = "hero") {
                 Box(
                     modifier = Modifier
@@ -203,7 +203,7 @@ fun ClientGalleryScreen(
                         }
                     }
 
-                    // Centered Pixieset Cover Typography + Ghost Button
+                    // Centered Editorial Cover Typography + Ghost Button
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -255,7 +255,7 @@ fun ClientGalleryScreen(
                         )
                     }
 
-                    // Bottom studio mark (classic Pixieset signature)
+                    // Bottom studio mark (signature monogram)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
@@ -277,7 +277,7 @@ fun ClientGalleryScreen(
                 }
             }
 
-            // 2. STICKY GALLERY TOOLBAR (Pixieset top bar)
+            // 2. STICKY GALLERY TOOLBAR (editorial top bar)
             stickyHeader(key = "toolbar") {
                 Column(
                     modifier = Modifier
@@ -350,7 +350,7 @@ fun ClientGalleryScreen(
                 }
             }
 
-            // 3. HORIZONTAL UNDERLINE SET TABS (Pixieset sets)
+            // 3. HORIZONTAL UNDERLINE SET TABS (collection sets)
             item(key = "sets") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -543,7 +543,7 @@ fun ClientGalleryScreen(
                 }
             }
 
-            // 5. PIXIESET CLIENT FOOTER
+            // 5. EDITORIAL CLIENT FOOTER
             item(key = "footer") {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,

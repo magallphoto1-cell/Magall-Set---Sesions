@@ -99,7 +99,7 @@ fun StudioHomeScreen(
                 .widthIn(max = 920.dp)
                 .align(Alignment.TopCenter),
         ) {
-            // Minimal Pixieset Studio Manager Header
+            // Minimal Studio Manager Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -175,7 +175,7 @@ fun StudioHomeScreen(
                     if (allSessions.isEmpty()) {
                         EditorialEmptyState(
                             title = "Tu estudio está listo",
-                            description = "Crea tu primera sesión fotográfica o carga una colección de muestra para explorar la galería de clientes estilo Pixieset.",
+                            description = "Crea tu primera sesión fotográfica o carga una colección de muestra para explorar la galería editorial de clientes.",
                             primaryLabel = "Cargar colección de muestra",
                             onPrimary = onLoadSample,
                             secondaryLabel = "Crear nueva sesión",
@@ -271,7 +271,7 @@ fun StudioHomeScreen(
                                 }
                             }
 
-                            // Underline category filter row (Pixieset aesthetic)
+                            // Underline category filter row (editorial aesthetic)
                             item {
                                 Row(
                                     modifier = Modifier
@@ -433,7 +433,7 @@ private fun SessionCollectionCard(
             .clickable(onClick = onOpenManage),
     ) {
         Column {
-            // Cover image with Pixieset-style centered overlay title
+            // Cover image with editorial centered overlay title
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -505,7 +505,7 @@ private fun SessionCollectionCard(
                 }
             }
 
-            // Footer metadata + Pixieset preview CTA
+            // Footer metadata + client gallery preview CTA
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier

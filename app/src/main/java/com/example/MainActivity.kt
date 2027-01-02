@@ -50,6 +50,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -63,18 +64,24 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.GoogleDriveAuthHelper
 import com.example.data.PhotoSession
+import com.example.data.PinVerifyResult
 import com.example.data.PresentationStyle
 import com.example.data.StudioRepository
 import com.example.data.ThemePreference
 import com.example.data.ThemePreferences
 import com.example.data.UiState
 import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.PinLockScreen
+import com.example.ui.auth.WelcomeScreen
 import com.example.ui.auth.signOutUser
 import com.example.ui.client.ClientGalleryScreen
 import com.example.ui.client.ShareCatalogDialog
 import com.example.ui.client.StyleShowcaseScreen
+import com.example.ui.client.shareClientCatalogLink
 import com.example.ui.components.MagallSetLogo
 import com.example.ui.components.StyleSelectorSheet
+import com.example.ui.settings.LegalPoliciesScreen
+import com.example.ui.settings.LegalPolicyTab
 import com.example.ui.settings.StudioSettingsScreen
 import com.example.ui.studio.SessionDetailScreen
 import com.example.ui.studio.SessionEditorDialog
@@ -100,6 +107,7 @@ private enum class ActiveOverlay {
     NONE,
     SESSION_DETAIL,
     CLIENT_GALLERY,
+    LEGAL,
 }
 
 class MainActivity : ComponentActivity() {
@@ -117,8 +125,24 @@ private fun MagallSetRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val themePrefs = remember(context) { ThemePreferences(context.applicationContext) }
-    val savedTheme by themePrefs.themePreference.collectAsStateWithLifecycle(initialValue = ThemePreference.SYSTEM)
-    val savedStyle by themePrefs.presentationStyle.collectAsStateWithLifecycle(initialValue = PresentationStyle.MINIMALISTA)
+    val startupPrefs by themePrefs.startupPreferences.collectAsStateWithLifecycle(initialValue = null)
+
+    val loadedPrefs = startupPrefs
+    val savedTheme = loadedPrefs?.themePreference ?: ThemePreference.SYSTEM
+    val savedStyle = loadedPrefs?.presentationStyle ?: PresentationStyle.MINIMALISTA
+
+    if (loadedPrefs == null) {
+        MagallSetTheme(
+            themePreference = savedTheme,
+            presentationStyle = savedStyle,
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxSize(),
+            ) {}
+        }
+        return
+    }
 
     val firebaseReady = remember(context) {
         try {
@@ -137,6 +161,23 @@ private fun MagallSetRoot() {
     val toggleLocalTheme: () -> Unit = {
         val next = if (resolvedDark) ThemePreference.LIGHT else ThemePreference.DARK
         scope.launch { themePrefs.setThemePreference(next) }
+    }
+
+    // Show friendly photographer-to-photographer welcome message once on first launch
+    if (!loadedPrefs.hasSeenWelcome) {
+        MagallSetTheme(
+            themePreference = savedTheme,
+            presentationStyle = savedStyle,
+        ) {
+            WelcomeScreen(
+                themePreference = savedTheme,
+                onToggleTheme = toggleLocalTheme,
+                onGetStarted = {
+                    scope.launch { themePrefs.setHasSeenWelcome(true) }
+                },
+            )
+        }
+        return
     }
 
     if (!firebaseReady) {
@@ -203,29 +244,89 @@ private fun MagallSetRoot() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var authLegalTab by remember { mutableStateOf<LegalPolicyTab?>(null) }
     val user = currentUser
     if (user == null) {
         MagallSetTheme(
             themePreference = savedTheme,
             presentationStyle = savedStyle,
         ) {
-            AuthScreen(
-                themePreference = savedTheme,
-                onToggleTheme = toggleLocalTheme,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-            )
+            val openTab = authLegalTab
+            if (openTab != null) {
+                LegalPoliciesScreen(
+                    initialTab = openTab,
+                    onBack = { authLegalTab = null },
+                )
+            } else {
+                AuthScreen(
+                    themePreference = savedTheme,
+                    onToggleTheme = toggleLocalTheme,
+                    onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                    lastAccount = loadedPrefs.lastAccount,
+                    lastAccountHasPin = loadedPrefs.lastAccount?.let { loadedPrefs.isPinEnabledFor(it.uid) } == true,
+                    onOpenLegal = { tab -> authLegalTab = tab },
+                )
+            }
         }
     } else {
-        key(user.uid) {
-            AuthenticatedStudioApp(
-                currentUserId = user.uid,
-                userDisplayName = user.displayName,
-                userEmail = user.email,
-                userPhotoUrl = user.photoUrl?.toString(),
-                fallbackTheme = savedTheme,
-                fallbackStyle = savedStyle,
-                themePreferences = themePrefs,
+        LaunchedEffect(user.uid, user.displayName, user.email, user.photoUrl) {
+            themePrefs.saveLastAccount(
+                uid = user.uid,
+                displayName = user.displayName,
+                email = user.email,
+                photoUrl = user.photoUrl?.toString(),
             )
+        }
+        key(user.uid) {
+            val pinEnabledForUser = loadedPrefs.isPinEnabledFor(user.uid)
+            var isPinUnlocked by rememberSaveable(user.uid) { mutableStateOf(false) }
+
+            if (pinEnabledForUser && !isPinUnlocked) {
+                MagallSetTheme(
+                    themePreference = savedTheme,
+                    presentationStyle = savedStyle,
+                ) {
+                    PinLockScreen(
+                        userDisplayName = user.displayName,
+                        userEmail = user.email,
+                        userPhotoUrl = user.photoUrl?.toString(),
+                        onVerifyPin = { pin -> themePrefs.verifyPin(user.uid, pin) },
+                        onUnlocked = { isPinUnlocked = true },
+                        onUseOtherAccount = {
+                            signOutUser(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onComplete = {
+                                    scope.launch { themePrefs.clearPin() }
+                                },
+                            )
+                        },
+                    )
+                }
+            } else {
+                AuthenticatedStudioApp(
+                    currentUserId = user.uid,
+                    userDisplayName = user.displayName,
+                    userEmail = user.email,
+                    userPhotoUrl = user.photoUrl?.toString(),
+                    fallbackTheme = savedTheme,
+                    fallbackStyle = savedStyle,
+                    pinEnabled = pinEnabledForUser,
+                    onVerifyPin = { pin -> themePrefs.verifyPin(user.uid, pin) },
+                    onSavePin = { pin ->
+                        isPinUnlocked = true
+                        themePrefs.savePin(user.uid, pin)
+                    },
+                    onDisablePin = {
+                        themePrefs.clearPin()
+                    },
+                    onLockNow = {
+                        isPinUnlocked = false
+                    },
+                    themePreferences = themePrefs,
+                )
+            }
         }
     }
 }
@@ -238,6 +339,11 @@ private fun AuthenticatedStudioApp(
     userPhotoUrl: String?,
     fallbackTheme: ThemePreference,
     fallbackStyle: PresentationStyle,
+    pinEnabled: Boolean,
+    onVerifyPin: suspend (String) -> PinVerifyResult,
+    onSavePin: suspend (String) -> Unit,
+    onDisablePin: suspend () -> Unit,
+    onLockNow: () -> Unit,
     themePreferences: ThemePreferences,
 ) {
     val context = LocalContext.current
@@ -326,6 +432,7 @@ private fun AuthenticatedStudioApp(
 
     var currentTab by remember { mutableStateOf(AppTab.STUDIO) }
     var overlay by remember { mutableStateOf(ActiveOverlay.NONE) }
+    var selectedLegalTab by remember { mutableStateOf(LegalPolicyTab.SECURITY) }
     var showStyleSheet by remember { mutableStateOf(false) }
     var editingSession by remember { mutableStateOf<PhotoSession?>(null) }
     var showEditorDialog by remember { mutableStateOf(false) }
@@ -374,7 +481,10 @@ private fun AuthenticatedStudioApp(
     }
 
     LaunchedEffect(sessionsState, selectedSessionId, overlay) {
-        if (sessionsState is UiState.Success && overlay != ActiveOverlay.NONE && selectedSession == null) {
+        if (sessionsState is UiState.Success &&
+            (overlay == ActiveOverlay.SESSION_DETAIL || overlay == ActiveOverlay.CLIENT_GALLERY) &&
+            selectedSession == null
+        ) {
             overlay = ActiveOverlay.NONE
             showShareDialog = false
             viewModel.selectSession(null)
@@ -391,6 +501,14 @@ private fun AuthenticatedStudioApp(
         presentationStyle = activeStyle,
     ) {
         when {
+            overlay == ActiveOverlay.LEGAL -> {
+                LegalPoliciesScreen(
+                    initialTab = selectedLegalTab,
+                    studioName = studioName,
+                    contactEmail = profile?.contactEmail ?: userEmail,
+                    onBack = { overlay = ActiveOverlay.NONE },
+                )
+            }
             overlay == ActiveOverlay.CLIENT_GALLERY && selectedSession != null -> {
                 val photos = (photosState as? UiState.Success)?.data ?: emptyList()
                 Scaffold(
@@ -578,9 +696,22 @@ private fun AuthenticatedStudioApp(
                                         onSaveProfile = { name, tagline, email, ig, web, style, theme, exists ->
                                             viewModel.saveProfile(name, tagline, email, ig, web, style, theme, exists)
                                         },
+                                        pinEnabled = pinEnabled,
+                                        onVerifyPin = onVerifyPin,
+                                        onSavePin = onSavePin,
+                                        onDisablePin = onDisablePin,
+                                        onLockNow = onLockNow,
+                                        onPinFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                                        onOpenLegal = { tab ->
+                                            selectedLegalTab = tab
+                                            overlay = ActiveOverlay.LEGAL
+                                        },
                                         onSignOut = {
                                             viewModel.clearDriveSession()
-                                            signOutUser(credentialManager, scope)
+                                            signOutUser(
+                                                credentialManager = credentialManager,
+                                                scope = scope,
+                                            )
                                         },
                                     )
                                 }
@@ -667,13 +798,26 @@ private fun AuthenticatedStudioApp(
                 isDark = resolvedDark,
                 driveConnected = driveConnected,
                 onPublishToDrive = {
+                    val sessionSnapshot = selectedSession
+                    val photoCount = photos.size
+                    val styleSnapshot = selectedSession.styleEnum
                     viewModel.publishCatalogToDrive(
                         context = context,
-                        session = selectedSession,
+                        session = sessionSnapshot,
                         photos = photos,
                         studioName = studioName,
-                        style = selectedSession.styleEnum,
+                        style = styleSnapshot,
                         isDark = resolvedDark,
+                        onPublished = { directCatalogUrl ->
+                            shareClientCatalogLink(
+                                context = context,
+                                session = sessionSnapshot,
+                                catalogUrl = directCatalogUrl,
+                                studioName = studioName,
+                                activeStyle = styleSnapshot,
+                                photoCount = photoCount,
+                            )
+                        },
                     )
                 },
                 onFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },

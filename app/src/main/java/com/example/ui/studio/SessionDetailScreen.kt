@@ -174,14 +174,15 @@ fun SessionDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 StyleBadge(style = session.styleEnum)
-                val driveFolderUrl = session.externalCatalogUrl
+                val catalogOrDriveUrl = session.externalCatalogUrl
                     ?.trim()
-                    ?.takeIf { it.startsWith("https://", ignoreCase = true) && it.contains("drive.google.com", ignoreCase = true) }
-                if (driveFolderUrl != null) {
+                    ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+                if (catalogOrDriveUrl != null) {
+                    val isFolder = catalogOrDriveUrl.contains("drive.google.com/drive/folders/", ignoreCase = true)
                     IconButton(
                         onClick = {
                             try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, driveFolderUrl.toUri()))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, catalogOrDriveUrl.toUri()))
                             } catch (_: Exception) {
                             }
                         },
@@ -189,7 +190,7 @@ fun SessionDetailScreen(
                     ) {
                         Icon(
                             Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = "Abrir carpeta en Google Drive",
+                            contentDescription = if (isFolder) "Abrir carpeta en Google Drive" else "Abrir vista de cliente",
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }

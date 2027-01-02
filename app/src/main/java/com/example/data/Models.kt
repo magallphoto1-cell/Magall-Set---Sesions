@@ -13,7 +13,7 @@ enum class PresentationStyle(
 ) {
     MINIMALISTA(
         displayName = "Minimalista",
-        subtitle = "Estilo Pixieset clásico · Alabastro, serif fina y líneas puras",
+        subtitle = "Clásico editorial · Alabastro, serif fina y líneas puras",
         previewAccentHex = "#121214",
     ),
     FUTURISTA(

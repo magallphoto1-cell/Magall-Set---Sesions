@@ -80,7 +80,7 @@ fun StyleShowcaseScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = "Personaliza el catálogo Pixieset y el tema claro/oscuro",
+                            text = "Personaliza tu catálogo editorial y el tema claro/oscuro",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

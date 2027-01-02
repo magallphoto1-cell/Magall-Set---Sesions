@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Html
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
@@ -42,6 +44,34 @@ import com.example.data.PresentationStyle
 import com.example.data.SessionPhoto
 import com.example.data.WebCatalogExporter
 import com.example.ui.components.MagallSetLogo
+
+fun shareClientCatalogLink(
+    context: Context,
+    session: PhotoSession,
+    catalogUrl: String?,
+    studioName: String,
+    activeStyle: PresentationStyle,
+    photoCount: Int,
+) {
+    val cleanUrl = catalogUrl
+        ?.trim()
+        ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+    val message = buildString {
+        append("Hola ${session.clientName},\n\n")
+        append("Tu galería \"${session.title}\" de $studioName está lista (estilo ${activeStyle.displayName}, $photoCount fotos).\n")
+        if (cleanUrl != null) {
+            append("\nAbre aquí la vista de cliente de tu catálogo (sin descargar ninguna app):\n$cleanUrl")
+        } else {
+            append("\nCódigo de colección: ${session.shareCode}")
+        }
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Tu galería: ${session.title}")
+        putExtra(Intent.EXTRA_TEXT, message)
+    }
+    context.startActivity(Intent.createChooser(intent, "Enviar link de vista de cliente"))
+}
 
 @Composable
 fun ShareCatalogDialog(
@@ -59,7 +89,8 @@ fun ShareCatalogDialog(
     val webUrl = session.externalCatalogUrl
         ?.trim()
         ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
-    val isDriveUrl = webUrl?.contains("drive.google.com", ignoreCase = true) == true
+    val isDriveFolderUrl = webUrl?.contains("drive.google.com/drive/folders/", ignoreCase = true) == true
+    val hasDirectCatalogLink = webUrl != null && !isDriveFolderUrl
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -89,11 +120,49 @@ fun ShareCatalogDialog(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Guarda y comparte esta galería estilo ${activeStyle.displayName} desde tu Google Drive para que ${session.clientName} la vea sin descargar la app.",
+                    text = "Genera y envía un link directo a la vista de cliente estilo ${activeStyle.displayName} para que ${session.clientName} vea sus fotos sin descargar la app.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(18.dp))
+
+                if (webUrl != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (hasDirectCatalogLink) "Link directo a la vista de cliente" else "Enlace de carpeta en Google Drive",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = webUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
 
                 Button(
                     onClick = {
@@ -108,7 +177,10 @@ fun ShareCatalogDialog(
                 ) {
                     Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (driveConnected) "SUBIR CATÁLOGO A MI DRIVE" else "CONECTAR Y SUBIR A DRIVE")
+                    Text(
+                        if (driveConnected) "SUBIR Y ENVIAR LINK AL CLIENTE"
+                        else "CONECTAR, SUBIR Y ENVIAR LINK"
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -159,7 +231,7 @@ fun ShareCatalogDialog(
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isDriveUrl) "ABRIR CARPETA EN DRIVE" else "ABRIR ENLACE WEB")
+                        Text(if (hasDirectCatalogLink) "ABRIR VISTA DE CLIENTE" else "ABRIR CARPETA EN DRIVE")
                     }
                 }
 
@@ -171,7 +243,13 @@ fun ShareCatalogDialog(
                             ?: "Catálogo \"${session.title}\" de $studioName · Código: ${session.shareCode} (súbelo a tu Google Drive o exporta el archivo HTML desde MagallSet)."
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("MagallSet", textToCopy))
-                        onFeedback(if (webUrl != null) "Enlace copiado al portapapeles." else "Resumen copiado al portapapeles.")
+                        onFeedback(
+                            when {
+                                hasDirectCatalogLink -> "Link directo del catálogo copiado."
+                                webUrl != null -> "Enlace copiado al portapapeles."
+                                else -> "Resumen copiado al portapapeles."
+                            }
+                        )
                         onDismiss()
                     },
                     shape = RoundedCornerShape(2.dp),
@@ -182,28 +260,27 @@ fun ShareCatalogDialog(
                 ) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (isDriveUrl) "COPIAR ENLACE DE GOOGLE DRIVE" else if (webUrl != null) "COPIAR ENLACE WEB" else "COPIAR CÓDIGO / RESUMEN")
+                    Text(
+                        when {
+                            hasDirectCatalogLink -> "COPIAR LINK DIRECTO DEL CATÁLOGO"
+                            webUrl != null -> "COPIAR ENLACE DE CARPETA"
+                            else -> "COPIAR CÓDIGO / RESUMEN"
+                        }
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
 
                 OutlinedButton(
                     onClick = {
-                        val message = buildString {
-                            append("Hola ${session.clientName},\n\n")
-                            append("Tu galería \"${session.title}\" de $studioName está lista (estilo ${activeStyle.displayName}, ${photos.size} fotos).\n")
-                            if (webUrl != null) {
-                                append("\nÁbrela directamente en tu navegador sin descargar ninguna app:\n$webUrl")
-                            } else {
-                                append("\nCódigo de colección: ${session.shareCode}")
-                            }
-                        }
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Tu sesión: ${session.title}")
-                            putExtra(Intent.EXTRA_TEXT, message)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Enviar mensaje al cliente"))
+                        shareClientCatalogLink(
+                            context = context,
+                            session = session,
+                            catalogUrl = webUrl,
+                            studioName = studioName,
+                            activeStyle = activeStyle,
+                            photoCount = photos.size,
+                        )
                         onDismiss()
                     },
                     shape = RoundedCornerShape(2.dp),

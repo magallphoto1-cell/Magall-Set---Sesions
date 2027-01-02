@@ -197,7 +197,7 @@ fun SessionEditorDialog(
 
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "ESTILO DE PRESENTACIÓN (PIXIESET)",
+                    text = "ESTILO DE PRESENTACIÓN",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

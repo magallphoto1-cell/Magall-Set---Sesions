@@ -435,9 +435,10 @@ class StudioViewModel(
                     if (saved.isSuccess) uploaded++
                 }
                 val newCover = if (session.coverImageUrl.startsWith("preset:")) firstUploadedUrl else null
+                val linkToSave = if (session.externalCatalogUrl.isNullOrBlank()) folder.webViewLink else session.externalCatalogUrl
                 repository.updateSessionDriveLinks(
                     sessionId = session.id,
-                    externalCatalogUrl = folder.webViewLink,
+                    externalCatalogUrl = linkToSave,
                     newCoverImageUrl = newCover,
                 )
                 refreshDriveQuota(notifyOnSuccess = false)
@@ -460,7 +461,7 @@ class StudioViewModel(
     }
 
     /**
-     * Generates the standalone Pixieset-style HTML5 catalog and saves it inside the
+     * Generates the standalone editorial HTML5 catalog and saves it inside the
      * photographer's own Google Drive session folder so clients can view it online.
      */
     fun publishCatalogToDrive(
@@ -499,20 +500,21 @@ class StudioViewModel(
                     style = style,
                     isDark = isDark,
                 )
-                driveService.uploadHtmlCatalog(
+                val catalogUpload = driveService.uploadHtmlCatalog(
                     accessToken = token,
                     folderId = folder.folderId,
                     fileName = "catalogo_${session.shareCode.ifBlank { "galeria" }}.html",
                     htmlContent = html,
                     sessionId = session.id,
                 )
+                val directCatalogUrl = catalogUpload.webViewLink
                 repository.updateSessionDriveLinks(
                     sessionId = session.id,
-                    externalCatalogUrl = folder.webViewLink,
+                    externalCatalogUrl = directCatalogUrl,
                 )
                 refreshDriveQuota(notifyOnSuccess = false)
-                _messages.tryEmit("Catálogo y carpeta guardados en tu Google Drive.")
-                onPublished(folder.webViewLink)
+                _messages.tryEmit("Catálogo listo. Enlace directo generado en tu Google Drive.")
+                onPublished(directCatalogUrl)
             } catch (e: DriveUnauthorizedException) {
                 clearDriveSession()
                 _messages.tryEmit("Tu permiso de Google Drive expiró. Conéctalo de nuevo.")

@@ -13,7 +13,7 @@
     <string name="theme_dark">Oscuro</string>
     <string name="theme_system">Sistema</string>
     <string name="empty_sessions_title">Tu estudio está listo</string>
-    <string name="empty_sessions_desc">Crea tu primera sesión fotográfica o carga una colección de muestra para probar los estilos tipo Pixieset.</string>
+    <string name="empty_sessions_desc">Crea tu primera sesión fotográfica o carga una colección de muestra para probar los estilos editoriales.</string>
     <string name="load_demo_session">Cargar colección de muestra</string>
     <string name="new_session">Nueva sesión</string>
     <string name="add_photo">Añadir foto</string>
