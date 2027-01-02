@@ -27,6 +27,9 @@ class StudioRepository(
             ?: throw IllegalStateException("Debes iniciar sesión con Google para sincronizar tu estudio.")
     }
 
+    private fun todayLabel(): String =
+        java.text.SimpleDateFormat("d MMM yyyy", Locale("es", "ES")).format(java.util.Date())
+
     private fun safeShareCode(raw: String): String {
         val cleaned = raw.lowercase(Locale.ROOT)
             .replace(Regex("[^a-z0-9]+"), "-")
@@ -246,7 +249,7 @@ class StudioRepository(
 
             val cleanSets = sets.map { it.trim().take(40) }.filter { it.isNotEmpty() }.distinct().take(8)
                 .ifEmpty { listOf("Destacados", "Retratos", "Detalles") }
-            val cleanDate = sessionDate.trim().take(32).ifEmpty { "27 Dic 2026" }
+            val cleanDate = sessionDate.trim().take(32).ifEmpty { todayLabel() }
             val cleanShare = safeShareCode(shareCodeInput.ifBlank { cleanTitle })
             val cleanCover = normalizeImageUrl(coverImageUrl)
             val cleanDesc = description?.trim()?.take(300)?.ifEmpty { null }
@@ -318,7 +321,7 @@ class StudioRepository(
                 "category" to category.name,
                 "presentationStyle" to style.name,
                 "shareCode" to safeShareCode(shareCodeInput.ifBlank { cleanTitle }),
-                "sessionDate" to sessionDate.trim().take(32).ifEmpty { "27 Dic 2026" },
+                "sessionDate" to sessionDate.trim().take(32).ifEmpty { todayLabel() },
                 "description" to (cleanDesc ?: FieldValue.delete()),
                 "coverImageUrl" to normalizeImageUrl(coverImageUrl),
                 "externalCatalogUrl" to (cleanUrl ?: FieldValue.delete()),
@@ -426,6 +429,8 @@ class StudioRepository(
             val sessionRef = db.collection("users").document(uid).collection("sessions").document(sessionId)
             val photoRef = sessionRef.collection("photos").document()
             docPath = photoRef.path
+            val currentCount = sessionRef.get().await().getLong("photoCount") ?: 0L
+            require(currentCount < 500L) { "Esta sesión ya alcanzó el máximo de 500 fotos." }
             val payload = mapOf<String, Any?>(
                 "userId" to uid,
                 "sessionId" to sessionId,
@@ -549,7 +554,7 @@ class StudioRepository(
                 clientName = "Sofía & Mateo",
                 category = SessionCategory.BODAS,
                 style = PresentationStyle.MINIMALISTA,
-                sessionDate = "27 Dic 2026",
+                sessionDate = todayLabel(),
                 description = "Colección editorial bañada en luz dorada. Explora cada set y marca tus favoritas.",
                 coverImageUrl = PresetMedia.HERO_EDITORIAL,
                 externalCatalogUrl = null,
